@@ -17,8 +17,24 @@ select{background:#2c313c;color:#e8eaf0;border:0;border-radius:8px;padding:7px 1
 .ok{color:#4ade80}.err{color:#f87171}.x{background:none;color:#8b91a0;padding:0 6px}
 #warn{color:#fbbf24;font-size:13px;margin-top:8px}
 @media(max-width:560px){body{padding:16px 12px}h1{font-size:26px}button{padding:12px 16px}#go{padding:16px!important}}
+body.locked main{display:none}
+#lock{display:none;position:fixed;inset:0;z-index:9;align-items:center;justify-content:center;padding:20px}
+body.locked #lock{display:flex}
+#lock .box{width:100%;max-width:360px;text-align:center}
+#lock h1{font-size:26px}#lock input{width:100%;margin:6px 0;padding:14px;border-radius:12px;border:1px solid #ffffff33;background:#ffffff1a;color:#fff;font:inherit;font-size:16px}
+#lock button{width:100%;margin-top:8px;padding:14px}#lock .msg{min-height:20px;color:#f87171;font-size:13px;margin-top:6px}
+#lock label{justify-content:center;margin:8px 0;font-size:14px}#lock label input{width:auto;margin:0}
+.lk{position:absolute;right:0;top:0;padding:6px 10px;font-size:13px}
 </style>
-<body><main>
+<body><div id="lock"><div class="box card">
+<h1 id="lt">🔒 Acceso</h1><div class="muted" id="ls"></div>
+<input id="lp1" type="password" placeholder="Contraseña" autocomplete="current-password">
+<input id="lp2" type="password" placeholder="Repite la contraseña" autocomplete="new-password" style="display:none">
+<label id="lfw" style="display:none"><input type="checkbox" id="lfc" checked> Entrar también con Face ID / huella</label>
+<button id="lgo">Entrar</button>
+<button id="lbio" class="sec" style="display:none">Entrar con Face ID / huella</button>
+<div class="msg" id="lm"></div></div></div>
+<main>
 <h1>🎧 Vídeo a MP3 + Voces</h1><div class="muted">Todo se procesa en tu equipo. Los archivos no se suben a ningún sitio.</div>
 <div id="eng" class="muted" style="margin-top:6px"></div>
 
@@ -430,10 +446,48 @@ self.onmessage = (ev) => {
 };
 </script>
 <script>
+/*LOCK*/
+(()=>{
+const L=i=>document.getElementById(i),KEY='va_lock',enc=new TextEncoder();
+const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))),ub=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const rnd=n=>crypto.getRandomValues(new Uint8Array(n));
+async function hash(p,salt){const k=await crypto.subtle.importKey('raw',enc.encode(p),'PBKDF2',false,['deriveBits']);
+ return b64(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt,iterations:200000},k,256));}
+const cfg=()=>{try{return JSON.parse(localStorage.getItem(KEY))}catch(e){return null}};
+const canBio=async()=>{try{return !!(location.hostname&&window.PublicKeyCredential&&await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable())}catch(e){return false}};
+const unlock=()=>{sessionStorage.setItem('va_ok','1');document.body.classList.remove('locked');addBtn()};
+const msg=t=>L('lm').textContent=t||'';
+function addBtn(){if(L('lkb'))return;const b=document.createElement('button');b.id='lkb';b.className='sec lk';b.textContent='🔒 Bloquear';
+ b.onclick=()=>{sessionStorage.removeItem('va_ok');location.reload()};document.querySelector('main').style.position='relative';document.querySelector('main').prepend(b);
+ const r=document.createElement('button');r.className='sec lk';r.style.top='38px';r.textContent='Cambiar acceso';
+ r.onclick=()=>{if(confirm('Se borrará la contraseña actual y tendrás que crear una nueva. ¿Seguir?')){localStorage.removeItem(KEY);sessionStorage.removeItem('va_ok');location.reload()}};document.querySelector('main').prepend(r);}
+async function bio(c){try{const a=await navigator.credentials.get({publicKey:{challenge:rnd(32),rpId:location.hostname,timeout:60000,userVerification:'required',
+ allowCredentials:[{type:'public-key',id:ub(c.cred),transports:['internal']}]}});if(a)unlock()}catch(e){msg('No se pudo verificar. Usa la contraseña.')}}
+async function setup(){
+ L('lt').textContent='🔒 Crea tu acceso';L('ls').textContent='Elige una contraseña para proteger la app.';
+ L('lp2').style.display='';L('lp1').placeholder='Nueva contraseña';L('lp1').autocomplete='new-password';L('lgo').textContent='Guardar y entrar';
+ if(await canBio())L('lfw').style.display='flex';
+ L('lgo').onclick=async()=>{const p=L('lp1').value;if(p.length<6)return msg('Mínimo 6 caracteres.');if(p!==L('lp2').value)return msg('Las contraseñas no coinciden.');
+  const salt=rnd(16),c={salt:b64(salt),hash:await hash(p,salt),cred:null};
+  if(L('lfc').checked&&L('lfw').style.display!=='none'){try{const cr=await navigator.credentials.create({publicKey:{challenge:rnd(32),rp:{name:'Video a MP3',id:location.hostname},
+    user:{id:rnd(16),name:'usuario',displayName:'Usuario'},pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],
+    authenticatorSelection:{authenticatorAttachment:'platform',userVerification:'required',residentKey:'discouraged'},timeout:60000}});c.cred=b64(cr.rawId)}catch(e){msg('Face ID no se activó; se usará solo la contraseña.')}}
+  localStorage.setItem(KEY,JSON.stringify(c));unlock()}}
+async function login(c){
+ L('ls').textContent='Introduce tu contraseña.';
+ L('lgo').onclick=async()=>{const h=await hash(L('lp1').value,ub(c.salt));if(h===c.hash)unlock();else{msg('Contraseña incorrecta.');L('lp1').value=''}};
+ L('lp1').onkeydown=e=>{if(e.key==='Enter')L('lgo').click()};
+ if(c.cred){L('lbio').style.display='';L('lbio').onclick=()=>bio(c);bio(c)}}
+if(sessionStorage.getItem('va_ok')){addBtn();return}
+document.body.classList.add('locked');
+const c=cfg();c?login(c):setup();
+})();
+
 const $=i=>document.getElementById(i);
 const hasFS='showDirectoryPicker' in window, hasOpen='showOpenFilePicker' in window;
 let items=[],dir=null,busy=false,nid=1;
-if(!hasFS)$('warn').textContent='Tu navegador no permite elegir carpeta: cada MP3 se descargará. Para elegir carpeta y borrar el vídeo usa Chrome o Edge.';
+if(!hasFS){const r=$('pick').closest('.row');if(r)r.style.display='none';$('warn').textContent='En el móvil cada MP3 se descargará al terminar (carpeta Descargas / app Archivos).';}
+if(false)$('warn').textContent='Tu navegador no permite elegir carpeta: cada MP3 se descargará. Para elegir carpeta y borrar el vídeo usa Chrome o Edge.';
 
 /* motor local (opcional): todos los formatos + voces con IA */
 const BASE=location.protocol.startsWith('http')?'':'http://127.0.0.1:8765';let helper=null,KEY=localStorage.getItem('va_key')||'';const H=()=>KEY?{'x-app-key':KEY}:{};
@@ -473,10 +527,10 @@ $('pick').onclick=async()=>{if(!hasFS)return alert('Este navegador no soporta el
 
 /* vídeos */
 function addFiles(list){for(const x of list){items.push({id:nid++,file:x.file,handle:x.handle||null,st:'En cola',p:0,cls:''})}render();upd()}
-$('add').onclick=async()=>{
- if(hasOpen){try{const hs=await showOpenFilePicker({multiple:true,types:[{description:'Vídeo o audio',accept:{'video/*':['.mp4','.mov','.m4v','.webm','.mkv','.avi'],'audio/*':['.m4a','.mp3','.wav','.aac']}}]});
-  addFiles(await Promise.all(hs.map(async h=>({handle:h,file:await h.getFile()}))))}catch{}}
- else{const i=document.createElement('input');i.type='file';i.multiple=true;i.accept='video/*,audio/*';i.onchange=()=>addFiles([...i.files].map(f=>({file:f})));i.click()}};
+const fi=document.createElement('input');fi.type='file';fi.multiple=true;fi.accept='video/*,audio/*,.mkv,.avi,.mp4,.mov,.m4v,.webm,.m4a,.mp3,.wav,.aac';
+fi.style.cssText='position:fixed;left:-9999px;top:0;opacity:0';document.body.appendChild(fi);
+fi.onchange=()=>{const l=[...fi.files].map(f=>({file:f}));fi.value='';if(l.length)addFiles(l)};
+$('add').onclick=()=>{fi.click()};
 const dz=$('drop');dz.ondragover=e=>{e.preventDefault();dz.classList.add('over')};dz.ondragleave=()=>dz.classList.remove('over');
 dz.ondrop=async e=>{e.preventDefault();dz.classList.remove('over');const out=[];
  for(const it of e.dataTransfer.items){if(it.kind!=='file')continue;let h=null;try{h=it.getAsFileSystemHandle?await it.getAsFileSystemHandle():null}catch{}
