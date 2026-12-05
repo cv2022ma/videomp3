@@ -59,6 +59,8 @@ body.locked #lock{display:flex}
 <div class="card"><h2>Formato de salida</h2>
  <div class="row"><label><input type="radio" name="fmt" value="mp3" checked> MP3</label><label><input type="radio" name="fmt" value="wav"> WAV (sin pérdida)</label></div>
  <div class="row" id="qrow">Calidad MP3 <select id="kbps"><option value="320">320 kbps (máxima)</option><option value="256">256 kbps</option><option value="192">192 kbps</option><option value="128">128 kbps</option></select></div>
+ <div class="row"><label><input type="checkbox" id="oDel"> Borrar el archivo original al terminar la exportación</label></div>
+ <div id="delnote" class="muted"></div>
  <div id="warn" class="muted">Cada archivo se descargará al terminar (carpeta Descargas / app Archivos). Toca la onda para recortar.</div></div>
 
 <button id="go" disabled>Exportar</button>
@@ -66,14 +68,14 @@ body.locked #lock{display:flex}
 </main>
 
 <div id="ed">
- <div class="bar2"><h1 style="margin:0;font-size:20px">✂ Recortar</h1><span class="muted hint">Arrastra los extremos. Gira el móvil para más precisión.</span><button id="edok">Hecho</button></div>
+ <div class="bar2"><h1 style="margin:0;font-size:20px">✂ Recortar</h1><span class="muted hint">Arrastra los extremos. Pellizca con dos dedos para ampliar. Gira el móvil para más precisión.</span><button id="edok">Hecho</button></div>
  <div id="edwrap"><canvas id="edc"></canvas></div>
- <div class="tm"><span class="t" id="edi"></span><span class="t" id="edf"></span><span class="t" id="edd"></span></div>
+ <div class="tm"><span class="t" id="edi"></span><span class="t" id="edf"></span><span class="t" id="edb"></span><span class="t" id="edd"></span></div>
  <div class="ctl">
   <button id="edp">▶ Escuchar</button>
   <button class="sec" id="ei1">Inicio −</button><button class="sec" id="ei2">Inicio +</button>
   <button class="sec" id="ef1">Fin −</button><button class="sec" id="ef2">Fin +</button>
-  <button class="sec" id="ezo">－</button><button class="sec" id="ezi">＋</button><button class="sec" id="ezs">Ajustar</button><button class="sec" id="ezr">Todo</button>
+  <button class="sec" id="ezo">－</button><button class="sec" id="ezi">＋</button><button class="sec" id="ezs">Ajustar</button><button class="sec" id="ezr">Todo</button><button class="sec" id="emg">♩ Imán: sí</button><button class="sec" id="eb2">½ tempo</button><button class="sec" id="eb3">×2 tempo</button>
  </div>
 </div>
 <script id="wk" type="text/plain">function lamejs(){function X(c){return new Int32Array(c)}function K(c){return new Float32Array(c)}function ca(c){if(1==c.length)return K(c[0]);var k=c[0];c=c.slice(1);for(var n=[],u=0;u<k;u++)n.push(ca(c));return n}function Ia(c){if(1==c.length)return X(c[0]);var k=c[0];c=c.slice(1);for(var n=[],u=0;u<k;u++)n.push(Ia(c));return n}function dc(c){if(1==c.length)return new Int16Array(c[0]);var k=c[0];c=c.slice(1);for(var n=[],u=0;u<k;u++)n.push(dc(c));return n}function Ob(c){if(1==c.length)return Array(c[0]);
@@ -479,6 +481,34 @@ function revealAnim(it){const cv=it.el.querySelector('.wv'),t0=performance.now()
  (function f(){const p=Math.min(1,(performance.now()-t0)/D),ease=1-Math.pow(1-p,2);drawWave(cv,it.buf,0,it.dur,it.s,it.e,{reveal:ease});if(p<1)requestAnimationFrame(f)})()}
 function redraw(it){if(it.buf)drawWave(it.el.querySelector('.wv'),it.buf,0,it.dur,it.s,it.e)}
 
+
+/* ---------- detección de tempo ---------- */
+function detectTempo(buf){
+ const sr=buf.sampleRate,L=buf.getChannelData(0),R=buf.numberOfChannels>1?buf.getChannelData(1):L;
+ const seg=Math.min(buf.length,Math.floor(180*sr)),st=buf.length>seg?Math.floor((buf.length-seg)*0.3):0,hop=256,win=512,nf=Math.floor((seg-win)/hop);
+ if(nf<500)return null;
+ const en=new Float32Array(nf),el=new Float32Array(nf);let lp=0;
+ for(let f=0;f<nf;f++){const o=st+f*hop;let s=0,sl=0,pm=(L[o]+R[o])*0.5;for(let i=o+1;i<o+win;i++){const m=(L[i]+R[i])*0.5,d=m-pm;pm=m;s+=d*d;lp+=0.03*(m-lp);sl+=lp*lp}en[f]=Math.log(1+s/win*1e5);el[f]=Math.log(1+sl/win*1e3)}
+ const prep=e=>{const on=new Float32Array(nf);for(let f=1;f<nf;f++){const d=e[f]-e[f-1];on[f]=d>0?d:0}
+  const cs=new Float64Array(nf+1);for(let f=0;f<nf;f++)cs[f+1]=cs[f]+on[f];
+  const W=43;let mx=1e-9;for(let f=0;f<nf;f++){const a0=Math.max(0,f-W),b0=Math.min(nf,f+W+1),mean=(cs[b0]-cs[a0])/(b0-a0);on[f]=Math.max(0,on[f]-mean);if(on[f]>mx)mx=on[f]}
+  for(let f=0;f<nf;f++)on[f]/=mx;return on};
+ const oh=prep(en),ol=prep(el),sm=new Float32Array(nf);
+ for(let f=1;f<nf-1;f++){const h=0.25*oh[f-1]+0.5*oh[f]+0.25*oh[f+1],l=0.25*ol[f-1]+0.5*ol[f]+0.25*ol[f+1];sm[f]=h+1.5*l}
+ const fps=sr/hop,lmin=Math.floor(fps*60/200),lmax=Math.ceil(fps*60/60),ac=new Float64Array(lmax*4+2);
+ for(let lag=lmin;lag<=lmax*4&&lag<nf/2;lag++){let s=0;for(let i=0;i+lag<nf;i++)s+=sm[i]*sm[i+lag];ac[lag]=s/(nf-lag)}
+ let best=-1,bl=0,sum=0,cnt=0;
+ for(let lag=lmin;lag<=lmax;lag++){const bpm=60*fps/lag,pr=Math.exp(-0.5*Math.pow(Math.log2(bpm/120)/0.75,2));
+  const sc=(ac[lag]+0.5*ac[lag*2]+0.25*ac[lag*4])*pr;sum+=sc;cnt++;if(sc>best){best=sc;bl=lag}}
+ if(!(best>0))return null;const conf=best/(sum/cnt);
+ const P0=bl;let bestS=-1,bP=P0,bPh=0;
+ const score=(P,ph)=>{let s=0;for(let t=ph;t<nf-1;t+=P){const i=Math.floor(t),fr=t-i;s+=sm[i]*(1-fr)+sm[i+1]*fr}return s};
+ for(let k=-75;k<=75;k++){const P=P0*(1+k*0.0002);for(let ph=0;ph<P;ph+=1){const s=score(P,ph);if(s>bestS){bestS=s;bP=P;bPh=ph}}}
+ for(let d=-1;d<=1;d+=0.1){const ph=bPh+d,s=score(bP,ph);if(s>bestS){bestS=s;bPh=ph}}
+ const per=bP*hop/sr;let t0=(st+bPh*hop+hop/2)/sr;t0-=Math.floor(t0/per)*per;
+ return{bpm:60*fps/bP,per,t0,conf};
+}
+
 /* ---------- lista ---------- */
 function mk(it){
  const d=document.createElement('div');d.className='item';
@@ -496,22 +526,30 @@ function mk(it){
  return d}
 const setSt=(it,t,cls)=>{const s=it.el.querySelector('.st');s.textContent=t;s.className='st '+(cls||'muted')};
 const setP=(it,p)=>it.el.querySelector('.bar i').style.width=Math.round(p*100)+'%';
-function info(it){it.el.querySelector('.info').textContent=`Duración ${fmtT(it.dur)} · Selección ${fmtT(it.s)} → ${fmtT(it.e)} (${fmtT(it.e-it.s)})`}
+const THR=2.2;
+function info(it){it.el.querySelector('.info').textContent=`Duración ${fmtT(it.dur)} · Selección ${fmtT(it.s)} → ${fmtT(it.e)} (${fmtT(it.e-it.s)})`+(it.beats?` · ♩ ${Math.round(it.beats.bpm)} BPM`:(it.tempo!==undefined?' · tempo no detectado':''))}
 let q=Promise.resolve();
-function addFiles(list){for(const f of list){const it={id:nid++,file:f,base:f.name.replace(/\.[^.]+$/,''),buf:null,dur:0,s:0,e:0,out:null,err:false};items.push(it);mk(it);q=q.then(()=>load(it))}upd()}
+function addFiles(list){for(const x of list){const f=x.file||x;const it={id:nid++,file:f,handle:x.handle||null,base:f.name.replace(/\.[^.]+$/,''),buf:null,dur:0,s:0,e:0,out:null,err:false};items.push(it);mk(it);q=q.then(()=>load(it))}upd()}
 async function load(it){
  if(!items.includes(it))return;
  scanAnim(it);setSt(it,'Leyendo audio…');
  try{const ab=await it.file.arrayBuffer();setSt(it,'Decodificando…');const ctx=AC();
   it.buf=await new Promise((res,rej)=>{const p=ctx.decodeAudioData(ab,res,rej);if(p&&p.catch)p.catch(rej)});
-  it.dur=it.buf.duration;it.s=0;it.e=it.dur;setSt(it,'Listo para exportar');info(it);it.el.querySelector('.bed').disabled=false;revealAnim(it)}
+  it.dur=it.buf.duration;it.s=0;it.e=it.dur;setSt(it,'Listo para exportar');info(it);it.el.querySelector('.bed').disabled=false;revealAnim(it);
+  setTimeout(()=>{try{const t=detectTempo(it.buf);it.tempo=t;it.beats=t&&t.conf>=THR?{per:t.per,t0:t.t0,bpm:t.bpm}:null}catch(e){it.beats=null}info(it)},60)}
  catch(e){it.err=true;setSt(it,'No se pudo leer este formato (usa MP4, MOV, M4A, MP3, WAV o WebM)','err');it.el.querySelector('.info').textContent=''}
  upd()}
 function upd(){$('go').disabled=busy||!items.some(i=>i.buf)}
 const fi=document.createElement('input');fi.type='file';fi.multiple=true;fi.accept='video/*,audio/*,.mp4,.mov,.m4v,.webm,.m4a,.mp3,.wav,.aac,.ogg,.opus,.flac';
 fi.style.cssText='position:fixed;left:-9999px;top:0;opacity:0';document.body.appendChild(fi);
 fi.onchange=()=>{const l=[...fi.files];fi.value='';if(l.length)addFiles(l)};
-$('add').onclick=()=>fi.click();
+const hasOpen='showOpenFilePicker' in window;
+$('add').onclick=async()=>{
+ if(hasOpen){try{const hs=await showOpenFilePicker({multiple:true,types:[{description:'Vídeo o audio',accept:{'video/*':['.mp4','.mov','.m4v','.webm'],'audio/*':['.m4a','.mp3','.wav','.aac','.ogg','.opus','.flac']}}]});
+  addFiles(await Promise.all(hs.map(async h=>({handle:h,file:await h.getFile()}))));return}catch(e){if(e&&e.name==='AbortError')return}}
+ fi.click()};
+if(!hasOpen){$('oDel').disabled=true;$('delnote').textContent='En iPhone y en Safari la web no puede borrar tus archivos (el navegador no lo permite). Borra el original a mano desde Fotos o Archivos después de exportar. En Chrome o Edge de ordenador sí funciona.'}
+else $('delnote').textContent='Solo se borra el original de un archivo cuando su exportación termina bien. Se pide confirmación antes.';
 const dz=$('drop');dz.ondragover=e=>{e.preventDefault();dz.classList.add('over')};dz.ondragleave=()=>dz.classList.remove('over');
 dz.ondrop=e=>{e.preventDefault();dz.classList.remove('over');addFiles([...e.dataTransfer.files])};
 const fmt=()=>document.querySelector('input[name=fmt]:checked').value;
@@ -523,10 +561,11 @@ let ED=null,play=null;
 function openEd(it){ED={it,v0:0,v1:it.dur,drag:null};$('ed').classList.add('on');document.body.style.overflow='hidden';requestAnimationFrame(()=>{edDraw();edInfo()})}
 function closeEd(){stopPlay();$('ed').classList.remove('on');document.body.style.overflow='';if(ED){info(ED.it);redraw(ED.it);ED=null}}
 $('edok').onclick=closeEd;
-function edInfo(){const it=ED.it;$('edi').textContent='Inicio '+fmtT(it.s);$('edf').textContent='Fin '+fmtT(it.e);$('edd').textContent='Duración '+fmtT(it.e-it.s)}
+function edInfo(){const it=ED.it,b=it.beats;['emg','eb2','eb3'].forEach(i=>$(i).style.display=b?'':'none');$('edb').textContent=b?'♩ '+b.bpm.toFixed(1)+' BPM':'Tempo no detectado';$('edi').textContent='Inicio '+fmtT(it.s);$('edf').textContent='Fin '+fmtT(it.e);$('edd').textContent='Duración '+fmtT(it.e-it.s)}
 function edDraw(){if(!ED)return;const it=ED.it,cv=$('edc');drawWave(cv,it.buf,ED.v0,ED.v1,it.s,it.e,{ed:1});
  const{g,w,h}=sizeCv(cv);const X=t=>(t-ED.v0)/(ED.v1-ED.v0)*w;
  const hd=(t,c,lbl)=>{const x=X(t);if(x<-20||x>w+20)return;g.fillStyle=c;g.fillRect(x-1.5,0,3,h);g.beginPath();g.arc(x,h/2,13,0,7);g.fill();g.fillStyle='#fff';g.font='bold 11px sans-serif';g.textAlign='center';g.fillText(lbl,x,h/2+4)};
+ if(it.beats){const b=it.beats,span=ED.v1-ED.v0,pxb=b.per/span*w;if(pxb>=5||pxb*4>=10){for(let k=Math.ceil((ED.v0-b.t0)/b.per);b.t0+k*b.per<=ED.v1;k++){const bar=((k%4)+4)%4===0;if(pxb<5&&!bar)continue;const x=X(b.t0+k*b.per);g.fillStyle=bar?'#ffffff66':'#ffffff2e';g.fillRect(x,bar?0:h*0.18,1,bar?h:h*0.64)}}}
  hd(it.s,'#ff2d78','I');hd(it.e,'#ff9500','F');
  if(play){const x=X(play.pos);g.fillStyle='#fff';g.fillRect(x-1,0,2,h)}
  g.fillStyle='#ffffffaa';g.font='11px sans-serif';g.textAlign='left';
@@ -534,17 +573,31 @@ function edDraw(){if(!ED)return;const it=ED.it,cv=$('edc');drawWave(cv,it.buf,ED
  for(let t=Math.ceil(ED.v0/stp)*stp;t<ED.v1;t+=stp){const x=X(t);g.fillRect(x,h-12,1,12);g.fillText(fmtT(t),x+3,h-14)}}
 const cvx=e=>e.clientX-$('edc').getBoundingClientRect().left;
 const tAt=x=>ED.v0+x/$('edc').clientWidth*(ED.v1-ED.v0);
-$('edc').onpointerdown=e=>{if(!ED)return;const it=ED.it,w=$('edc').clientWidth,x=cvx(e),xs=(it.s-ED.v0)/(ED.v1-ED.v0)*w,xe=(it.e-ED.v0)/(ED.v1-ED.v0)*w;
- const ds=Math.abs(x-xs),de=Math.abs(x-xe);let k=null;if(Math.min(ds,de)<34)k=ds<=de?'s':'e';
- ED.drag=k?{k}:{k:'pan',x0:x,v0:ED.v0,v1:ED.v1};$('edc').setPointerCapture(e.pointerId);e.preventDefault()};
-$('edc').onpointermove=e=>{if(!ED||!ED.drag)return;const it=ED.it,d=ED.drag,x=cvx(e);
- if(d.k==='pan'){const span=d.v1-d.v0,dt=-(x-d.x0)/$('edc').clientWidth*span;let a=d.v0+dt;a=Math.max(0,Math.min(it.dur-span,a));ED.v0=a;ED.v1=a+span}
- else{let t=Math.max(0,Math.min(it.dur,tAt(x)));if(d.k==='s')it.s=Math.min(t,it.e-0.1);else it.e=Math.max(t,it.s+0.1)}
+const ptrs=new Map(),MINSPAN=0.05;
+let magnet=true;
+const clampV=(it,v0,span)=>{v0=Math.max(0,Math.min(it.dur-span,v0));ED.v0=v0;ED.v1=v0+span};
+function snapT(t){const b=ED.it.beats;if(!b||!magnet)return t;const k=Math.round((t-b.t0)/b.per),bt=b.t0+k*b.per,px=Math.abs(bt-t)/(ED.v1-ED.v0)*$('edc').clientWidth;return px<16&&bt>=0&&bt<=ED.it.dur?bt:t}
+$('edc').onpointerdown=e=>{if(!ED)return;const it=ED.it,w=$('edc').clientWidth,x=cvx(e);ptrs.set(e.pointerId,x);$('edc').setPointerCapture(e.pointerId);e.preventDefault();
+ if(ptrs.size>=2){const xs=[...ptrs.values()],c=(xs[0]+xs[1])/2;ED.drag=null;ED.pinch={d0:Math.max(10,Math.abs(xs[0]-xs[1])),span0:ED.v1-ED.v0,tc:tAt(c)};return}
+ const xs_=(it.s-ED.v0)/(ED.v1-ED.v0)*w,xe=(it.e-ED.v0)/(ED.v1-ED.v0)*w,ds=Math.abs(x-xs_),de=Math.abs(x-xe);let k=null;if(Math.min(ds,de)<34)k=ds<=de?'s':'e';
+ ED.drag=k?{k}:{k:'pan',x0:x,v0:ED.v0,v1:ED.v1}};
+$('edc').onpointermove=e=>{if(!ED)return;const it=ED.it,w=$('edc').clientWidth,x=cvx(e);if(ptrs.has(e.pointerId))ptrs.set(e.pointerId,x);
+ if(ED.pinch&&ptrs.size>=2){const xs=[...ptrs.values()],c=(xs[0]+xs[1])/2,d=Math.max(10,Math.abs(xs[0]-xs[1]));
+  const span=Math.max(MINSPAN,Math.min(it.dur,ED.pinch.span0*ED.pinch.d0/d));clampV(it,ED.pinch.tc-c/w*span,span);edDraw();return}
+ if(!ED.drag)return;const dr=ED.drag;
+ if(dr.k==='pan'){const span=dr.v1-dr.v0;clampV(it,dr.v0-(x-dr.x0)/w*span,span)}
+ else{let t=Math.max(0,Math.min(it.dur,snapT(tAt(x))));if(dr.k==='s')it.s=Math.min(t,it.e-0.05);else it.e=Math.max(t,it.s+0.05)}
  edDraw();edInfo()};
-$('edc').onpointerup=$('edc').onpointercancel=()=>{if(ED)ED.drag=null};
-function nudge(k,dt){const it=ED.it;if(k==='s')it.s=Math.max(0,Math.min(it.e-0.1,it.s+dt));else it.e=Math.min(it.dur,Math.max(it.s+0.1,it.e+dt));edDraw();edInfo()}
+const pend=e=>{ptrs.delete(e.pointerId);if(ptrs.size<2&&ED)ED.pinch=null;if(ED){if(ptrs.size===1){const x=[...ptrs.values()][0];ED.drag={k:'pan',x0:x,v0:ED.v0,v1:ED.v1}}else ED.drag=null}};
+$('edc').onpointerup=$('edc').onpointercancel=pend;
+$('edc').onwheel=e=>{if(!ED)return;e.preventDefault();const it=ED.it,w=$('edc').clientWidth,x=cvx(e),tc=tAt(x),span=Math.max(MINSPAN,Math.min(it.dur,(ED.v1-ED.v0)*Math.exp(e.deltaY*0.002)));clampV(it,tc-x/w*span,span);edDraw()};
+function nudge(k,dt){const it=ED.it,b=it.beats;
+ if(b&&magnet){const cur=k==='s'?it.s:it.e,r=(cur-b.t0)/b.per;let n=dt>0?Math.floor(r+1e-4)+1:Math.ceil(r-1e-4)-1;dt=b.t0+n*b.per-cur}
+ if(k==='s')it.s=Math.max(0,Math.min(it.e-0.05,it.s+dt));else it.e=Math.min(it.dur,Math.max(it.s+0.05,it.e+dt));edDraw();edInfo()}
 $('ei1').onclick=()=>nudge('s',-0.1);$('ei2').onclick=()=>nudge('s',0.1);$('ef1').onclick=()=>nudge('e',-0.1);$('ef2').onclick=()=>nudge('e',0.1);
-function zoom(f){const span=Math.max(0.5,Math.min(ED.it.dur,(ED.v1-ED.v0)*f)),c=(ED.v0+ED.v1)/2;let a=c-span/2;a=Math.max(0,Math.min(ED.it.dur-span,a));ED.v0=a;ED.v1=a+span;edDraw()}
+function zoom(f){const span=Math.max(MINSPAN,Math.min(ED.it.dur,(ED.v1-ED.v0)*f)),c=(ED.v0+ED.v1)/2;let a=c-span/2;a=Math.max(0,Math.min(ED.it.dur-span,a));ED.v0=a;ED.v1=a+span;edDraw()}
+$('emg').onclick=()=>{magnet=!magnet;$('emg').textContent='♩ Imán: '+(magnet?'sí':'no')};
+$('eb2').onclick=()=>{const b=ED.it.beats;if(b){b.per*=2;b.bpm/=2;edDraw();edInfo()}};$('eb3').onclick=()=>{const b=ED.it.beats;if(b){b.per/=2;b.bpm*=2;edDraw();edInfo()}};
 $('ezi').onclick=()=>zoom(0.5);$('ezo').onclick=()=>zoom(2);$('ezr').onclick=()=>{ED.v0=0;ED.v1=ED.it.dur;edDraw()};
 $('ezs').onclick=()=>{const it=ED.it,m=Math.max(0.5,(it.e-it.s)*0.2);ED.v0=Math.max(0,it.s-m);ED.v1=Math.min(it.dur,it.e+m);edDraw()};
 function stopPlay(){if(play){try{play.src.stop()}catch{}play=null;if($('edp'))$('edp').textContent='▶ Escuchar'}}
@@ -570,7 +623,10 @@ function dl(name,blob){const a=document.createElement('a');a.href=URL.createObje
 const clean=s=>(s||'').replace(/[\\/:*?"<>|\u0000-\u001f]/g,'_').trim().replace(/^\.+/,'')||'audio';
 function setTotal(p,t){$('total').style.display='block';$('tb').style.width=p*100+'%';$('tp').textContent=Math.floor(p*100)+' %';if(t)$('tl').textContent=t}
 $('go').onclick=async()=>{
- const f=fmt(),kbps=+$('kbps').value,todo=items.filter(i=>i.buf);busy=true;upd();
+ const f=fmt(),kbps=+$('kbps').value,todo=items.filter(i=>i.buf),del=$('oDel').checked&&!$('oDel').disabled;
+ if(del){if(!confirm('Se BORRARÁN los archivos originales ('+todo.filter(i=>i.handle).length+') tras exportarlos con éxito. ¿Continuar?'))return;
+  for(const it of todo)if(it.handle)try{if(await it.handle.requestPermission({mode:'readwrite'})!=='granted')it.noperm=true}catch{}}
+ busy=true;upd();
  const used={};let done=0;
  for(const it of todo){
   try{let nm=clean(it.base),k=2,base=nm;while(used[(nm+'.'+f).toLowerCase()])nm=base+' ('+k++ +')';used[(nm+'.'+f).toLowerCase()]=1;
@@ -581,7 +637,11 @@ $('go').onclick=async()=>{
    else{setSt(it,'Creando WAV…');await sleep(20);blob=encodeWav(mono?[L]:[L,R],sr)}
    it.out={blob,name:nm+'.'+f};setP(it,1);setSt(it,'Listo ✓ '+it.out.name+' ('+fmtM(blob.size)+')','ok');
    it.el.querySelector('.bdl').style.display='';if(navigator.canShare&&navigator.canShare({files:[new File([blob],'a.'+f,{type:blob.type})]}))it.el.querySelector('.bsh').style.display='';
-   dl(it.out.name,blob)}
+   dl(it.out.name,blob);
+   if(del){let m;if(!it.handle)m=' · no se pudo borrar el original (añádelo con «Añadir archivos» en Chrome o Edge)';
+    else if(it.noperm)m=' · sin permiso para borrar el original';
+    else try{await it.handle.remove();it.handle=null;m=' · original borrado'}catch(e){m=' · no se pudo borrar el original ('+(e.name||'error')+')'}
+    setSt(it,it.el.querySelector('.st').textContent+m,'ok')}}
   catch(e){setSt(it,'Error: '+(e.message||e),'err')}
   done++;setTotal(done/todo.length)}
  setTotal(1,'Terminado');busy=false;upd()};
